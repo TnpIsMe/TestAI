@@ -60,3 +60,18 @@ class AssessmentResult(Base):
     score = Column(Float)
     wrong_topics = Column(Text, nullable=True) 
     timestamp = Column(DateTime(timezone=True), server_default=func.now())
+
+
+# 6. Bảng lưu tài liệu gốc do giáo viên upload
+class Document(Base):
+    __tablename__ = "documents"
+    id = Column(Integer, primary_key=True, index=True)
+    title = Column(String, nullable=False)
+    filename = Column(String, nullable=False)  # Tên file lưu trên server
+    subject = Column(String, index=True)
+    file_type = Column(String)
+    size = Column(Integer, default=0)
+    description = Column(Text, nullable=True)
+    uploader = Column(String, nullable=True)
+    uploaded_at = Column(DateTime(timezone=True), server_default=func.now())
+    is_active = Column(Boolean, default=True)

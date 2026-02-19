@@ -10,6 +10,7 @@ import json
 from agents.assessment_agent import AssessmentAgent
 from agents.evaluation_agent import EvaluationAgent
 from agents.profiling_agent import ProfilingAgent
+from services.permissions import get_current_user, require_roles
 
 router = APIRouter()
 
@@ -28,7 +29,7 @@ class SubmitRequest(BaseModel):
 
 # --- SINH ĐỀ THI ---
 @router.post("/generate")
-def generate_quiz(req: QuizRequest, db: Session = Depends(get_db)):
+def generate_quiz(req: QuizRequest, db: Session = Depends(get_db), _=Depends(require_roles("teacher", "student"))):
     if not req.subject or req.subject.strip() == "":
         raise HTTPException(status_code=400, detail="Vui lòng chọn môn học!")
 
@@ -45,7 +46,7 @@ def generate_quiz(req: QuizRequest, db: Session = Depends(get_db)):
 
 # --- NỘP BÀI & CHẤM ĐIỂM ---
 @router.post("/submit")
-def submit_quiz(req: SubmitRequest, db: Session = Depends(get_db)):
+def submit_quiz(req: SubmitRequest, db: Session = Depends(get_db), _=Depends(require_roles("student"))):
     user_map = {a.question_id: a.selected_option for a in req.answers}
     question_ids = list(user_map.keys())
     
@@ -135,7 +136,7 @@ def submit_quiz(req: SubmitRequest, db: Session = Depends(get_db)):
 
 # --- LẤY LỊCH SỬ ---
 @router.get("/history/{subject}")
-def get_evaluation_history(subject: str, db: Session = Depends(get_db)):
+def get_evaluation_history(subject: str, db: Session = Depends(get_db), _=Depends(require_roles("teacher", "student"))):
     # 1. Lấy toàn bộ lịch sử CŨ -> MỚI để tính đà tiến bộ
     history_records = db.query(AssessmentHistory)\
         .filter_by(subject=subject)\
@@ -173,7 +174,7 @@ def get_evaluation_history(subject: str, db: Session = Depends(get_db)):
     return {"history": processed_history}
 
 @router.delete("/debug/reset-all")
-def reset_database():
+def reset_database(_=Depends(require_roles("teacher"))):
     try:
         engine.dispose()
         Base.metadata.drop_all(bind=engine)

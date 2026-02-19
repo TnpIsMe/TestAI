@@ -2,6 +2,8 @@
 import json
 import re
 import os
+from uuid import uuid4
+from typing import Dict, Any
 from sqlalchemy.orm import Session
 from groq import Groq
 from dotenv import load_dotenv
@@ -133,3 +135,139 @@ class AdaptiveAgent:
             return chat_completion.choices[0].message.content
         except Exception as e:
             return f"❌ Gia sư AI gặp lỗi kết nối API: {str(e)}"
+
+    # ------------------------ LESSON / Q&A FLOW ------------------------
+    # In-memory lesson sessions store (simple, per-process)
+    LESSON_SESSIONS: Dict[str, Dict[str, Any]] = {}
+
+    def generate_lesson(self, subject: str, num_questions: int = 8, topic: str = None):
+        """
+        Sinh một chuỗi câu hỏi theo chủ đề (JSON list). Lưu vào session và trả về session_id.
+        Mỗi item: {"id": str, "question": str, "ideal_answer": str, "followups": [str,...]}
+        """
+        topic_hint = f" Tập trung vào chủ đề: {topic}." if topic else ""
+        prompt = f"""
+        Bạn là một gia sư AI chuyên môn {subject}.{topic_hint}
+        Sinh một danh sách {num_questions} câu hỏi tuần tự cho 1 bài học ngắn, bắt đầu từ khái niệm cơ bản đến nâng cao.
+        Trả về dạng JSON array, mỗi phần tử có các trường: id (chuỗi ngắn), question, ideal_answer (tóm tắt), followups (mảng câu hỏi để đào sâu).
+        Không thêm giải thích ngoài JSON.
+        """
+
+        try:
+            chat_completion = self.client.chat.completions.create(
+                messages=[{"role": "system", "content": "Bạn là AI giáo dục. Chỉ trả về JSON."},
+                          {"role": "user", "content": prompt}],
+                model=self.model,
+                temperature=0.3,
+                response_format={"type": "json_object"}
+            )
+
+            content = chat_completion.choices[0].message.content
+            match = re.search(r'\[.*\]', content, re.DOTALL)
+            if match:
+                questions = json.loads(match.group(0))
+            else:
+                questions = json.loads(content)
+
+            # Normalize ids and ensure structure. Tag each question with position and difficulty
+            normalized = []
+            total = len(questions)
+            for i, q in enumerate(questions):
+                qid = q.get('id') or f"q{i+1}"
+                # assign difficulty by position: first third = easy, middle = medium, last = hard
+                if total <= 3:
+                    # short lists: scale progressively
+                    if i == 0:
+                        difficulty = "easy"
+                    elif i == total - 1:
+                        difficulty = "hard"
+                    else:
+                        difficulty = "medium"
+                else:
+                    if i < total / 3:
+                        difficulty = "easy"
+                    elif i < 2 * total / 3:
+                        difficulty = "medium"
+                    else:
+                        difficulty = "hard"
+
+                normalized.append({
+                    "id": str(qid),
+                    "question": q.get('question') or q.get('prompt') or "",
+                    "ideal_answer": q.get('ideal_answer', ""),
+                    "followups": q.get('followups', []) or [],
+                    "position": i + 1,
+                    "total": total,
+                    "difficulty": difficulty
+                })
+
+            session_id = uuid4().hex
+            self.LESSON_SESSIONS[session_id] = {"subject": subject, "questions": normalized, "index": 0}
+            return {"session_id": session_id, "first_question": normalized[0] if normalized else None}
+
+        except Exception as e:
+            print(f"❌ Lỗi generate_lesson: {e}")
+            return {"session_id": None, "first_question": None, "error": str(e)}
+
+    def evaluate_answer(self, session_id: str, student_answer: str):
+        """
+        Đánh giá câu trả lời cho câu hỏi hiện tại trong session. Trả về feedback, correctness, và next question (nếu có).
+        """
+        session = self.LESSON_SESSIONS.get(session_id)
+        if not session:
+            return {"error": "Session không tồn tại"}
+
+        idx = session.get('index', 0)
+        questions = session.get('questions', [])
+        if idx >= len(questions):
+            return {"finished": True, "message": "Bài học đã kết thúc."}
+
+        current = questions[idx]
+
+        # Build grading prompt
+        prompt = f"""
+        Bạn là một gia sư AI. Hãy chấm và phản hồi câu trả lời của học viên.
+        Câu hỏi: {current.get('question')}
+        Đáp án mẫu: {current.get('ideal_answer')}
+        Câu trả lời học viên: {student_answer}
+
+        Trả về JSON có các trường: {{"correct": true/false, "score": 0-100, "feedback": "...", "suggestion": "deepen|next|end", "followup": "(nếu deepen trả câu hỏi)"}}
+        """
+
+        try:
+            chat_completion = self.client.chat.completions.create(
+                messages=[{"role": "system", "content": "Bạn là AI giáo dục, chỉ trả về JSON hợp lệ."},
+                          {"role": "user", "content": prompt}],
+                model=self.model,
+                temperature=0.2,
+                response_format={"type": "json_object"}
+            )
+
+            content = chat_completion.choices[0].message.content
+            match = re.search(r'\{.*\}', content, re.DOTALL)
+            if match:
+                data = json.loads(match.group(0))
+            else:
+                data = json.loads(content)
+
+            # Determine next step
+            suggestion = data.get('suggestion', 'next')
+            followup = data.get('followup')
+            next_q = None
+
+            if suggestion == 'deepen' and followup:
+                # Return follow-up as next prompt (do not advance main index)
+                next_q = {"id": current['id'] + "-f", "question": followup}
+            else:
+                # Advance to next main question
+                session['index'] = idx + 1
+                if session['index'] < len(questions):
+                    next_q = questions[session['index']]
+                else:
+                    next_q = None
+
+            return {"correct": bool(data.get('correct')), "score": data.get('score', 0), "feedback": data.get('feedback', ''), "suggestion": suggestion, "next_question": next_q, "finished": next_q is None}
+
+        except Exception as e:
+            print(f"❌ Lỗi evaluate_answer: {e}")
+            return {"error": str(e)}

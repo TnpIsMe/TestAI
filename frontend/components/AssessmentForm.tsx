@@ -1,6 +1,7 @@
 "use client";
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import { initAuthHeadersFromStorage } from '../services/api';
 import toast, { Toaster } from 'react-hot-toast';
 
 const SUBJECTS = [
@@ -36,8 +37,11 @@ const AssessmentForm = () => {
   const [reviewMode, setReviewMode] = useState(false); 
   const [currentIndex, setCurrentIndex] = useState(0);
 
+
   // --- 1. CƠ CHẾ KHÔI PHỤC DỮ LIỆU KHI F5 ---
   useEffect(() => {
+    // Ensure axios has auth headers from localStorage (avoid 401 when navbar hasn't initialized)
+    initAuthHeadersFromStorage();
     const savedData = localStorage.getItem(STORAGE_KEY);
     if (savedData) {
       try {
@@ -155,7 +159,14 @@ const AssessmentForm = () => {
     localStorage.removeItem(STORAGE_KEY);
 
     try {
-      const res = await axios.post("http://localhost:8000/api/assessment/generate", { subject: selectedSub });
+      initAuthHeadersFromStorage();
+      const res = await axios.post("http://localhost:8000/api/assessment/generate", { subject: selectedSub }, {
+        headers: {
+          'X-User-Id': localStorage.getItem('X-User-Id') || '1',
+          'X-User-Role': localStorage.getItem('X-User-Role') || 'student',
+          'X-User-Name': localStorage.getItem('X-User-Name') || 'localuser'
+        }
+      });
       if (res.data.questions && res.data.questions.length > 0) {
         setQuestions(res.data.questions);
         setStep('quiz');
@@ -181,7 +192,14 @@ const AssessmentForm = () => {
     };
 
     try {
-      const res = await axios.post("http://localhost:8000/api/assessment/submit", submissionData);
+      initAuthHeadersFromStorage();
+      const res = await axios.post("http://localhost:8000/api/assessment/submit", submissionData, {
+        headers: {
+          'X-User-Id': localStorage.getItem('X-User-Id') || '1',
+          'X-User-Role': localStorage.getItem('X-User-Role') || 'student',
+          'X-User-Name': localStorage.getItem('X-User-Name') || 'localuser'
+        }
+      });
       setResultData(res.data);
       setStep('result');
       localStorage.removeItem(STORAGE_KEY); // Nộp xong thì xóa bản lưu nháp
@@ -233,6 +251,8 @@ const AssessmentForm = () => {
   return (
     <div className="min-h-screen bg-gray-50 py-10 px-4">
       <Toaster position="top-center" reverseOrder={false} />
+
+      
 
       {/* 1. VIEW CHỌN MÔN */}
       {step === 'select_subject' && (

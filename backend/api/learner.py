@@ -5,6 +5,7 @@ from db.database import get_db
 from db import crud
 from schemas.user import UserCreate, UserOut
 from schemas.learner import LearnerProfileCreate, LearnerProfileOut
+from services.permissions import get_current_user, require_self_or_role
 
 router = APIRouter(prefix="/learner", tags=["Learner"])
 
@@ -24,6 +25,7 @@ def create_learner(user: UserCreate, db: Session = Depends(get_db)):
 def update_profile(
     user_id: int,
     profile: LearnerProfileCreate,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    _=Depends(require_self_or_role(["teacher"]))
 ):
     return crud.create_or_update_profile(db, user_id, profile.level)

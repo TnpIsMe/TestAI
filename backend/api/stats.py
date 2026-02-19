@@ -4,11 +4,12 @@ from sqlalchemy.orm import Session
 from sqlalchemy import desc
 from db.database import get_db
 from db.models import AssessmentHistory, LearnerProfile
+from services.permissions import require_roles
 
 router = APIRouter()
 
 @router.get("/learning-stats")
-async def get_stats(db: Session = Depends(get_db)):
+async def get_stats(db: Session = Depends(get_db), _=Depends(require_roles("teacher"))):
     # 1. Dữ liệu Biểu đồ
     history_query = db.query(AssessmentHistory).order_by(AssessmentHistory.timestamp.asc()).all()
     chart_data = [

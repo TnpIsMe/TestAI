@@ -3,10 +3,12 @@ import re
 from groq import Groq
 from dotenv import load_dotenv
 from langchain_community.document_loaders import PyPDFLoader, Docx2txtLoader
-from langchain.schema import Document 
+from langchain_core.documents import Document
 from pptx import Presentation 
-from langchain.text_splitter import RecursiveCharacterTextSplitter
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 from rag.vector_store import get_vector_store
+from db.database import SessionLocal
+from db.models import Chunk
 
 # Tải biến môi trường
 load_dotenv()
@@ -159,6 +161,19 @@ class ContentAgent:
             
             if chunks:
                 self.vector_store.add_documents(chunks)
+                db = SessionLocal()
+                try:
+                    for c in chunks:
+                        content_text = getattr(c, "page_content", str(c))
+                        src = c.metadata.get("source") if hasattr(c, "metadata") else file_name
+                        db.add(Chunk(content=content_text, subject=detected_subject, source_file=src))
+                    db.commit()
+                except Exception as e:
+                    db.rollback()
+                    print(f"⚠️ Không thể lưu chunks vào SQL: {e}")
+                finally:
+                    db.close()
+
                 print(f"✅ Content Agent: Đã nạp {len(chunks)} đoạn vào môn {detected_subject}")
                 return {"success": True, "subject": detected_subject}
             return False
@@ -172,6 +187,20 @@ class ContentAgent:
         if file_ext == ".pdf": return PyPDFLoader(file_path)
         if file_ext == ".docx": return Docx2txtLoader(file_path)
         if file_ext == ".pptx": return CustomPPTXLoader(file_path)
+        if file_ext == ".txt":
+            # Simple text loader: read file and return a single Document
+            class SimpleTextLoader:
+                def __init__(self, path):
+                    self.path = path
+                def load(self):
+                    try:
+                        with open(self.path, 'r', encoding='utf-8') as f:
+                            content = f.read()
+                        return [Document(page_content=content, metadata={"source": self.path})]
+                    except Exception as e:
+                        print(f"⚠️ Lỗi đọc TXT: {e}")
+                        return []
+            return SimpleTextLoader(file_path)
         return None
 
 # Khởi tạo instance

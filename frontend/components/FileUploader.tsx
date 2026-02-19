@@ -3,6 +3,7 @@ import React, { useState, useCallback } from 'react';
 import axios from 'axios';
 import { toast } from 'react-hot-toast';
 import { UploadCloud, FileText, Loader2, X, CheckCircle2, ChevronDown, BrainCircuit } from 'lucide-react';
+import UploadedDocs from './UploadedDocs';
 
 const SUBJECTS = [
   "Vật lý", "Đại số tuyến tính", "Giải tích", "Tin học đại cương", 
@@ -13,6 +14,15 @@ const SUBJECTS = [
 ];
 
 export default function FileUploader() {
+  // Chỉ hiển thị component cho giáo viên
+  const userRole = typeof window !== 'undefined' ? (localStorage.getItem('X-User-Role') || 'student') : 'student';
+  if (userRole !== 'teacher') {
+    return (
+      <div className="p-4 bg-white rounded-lg border border-slate-200 text-sm text-slate-600">
+        Chức năng nạp tài liệu chỉ dành cho giáo viên.
+      </div>
+    );
+  }
   const [file, setFile] = useState<File | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false); 
   const [isUploading, setIsUploading] = useState(false);
@@ -258,6 +268,16 @@ export default function FileUploader() {
             </div>
         </div>
       )}
+    </div>
+  );
+}
+
+// Show list of uploaded docs for teacher below uploader
+export function FileUploaderWithList() {
+  return (
+    <div className="space-y-4">
+      <FileUploader />
+      <UploadedDocs />
     </div>
   );
 }

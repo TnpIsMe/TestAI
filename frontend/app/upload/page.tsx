@@ -1,6 +1,6 @@
 "use client";
 import React from 'react';
-import FileUploader from '@/components/FileUploader';
+import FileUploader, { FileUploaderWithList } from '@/components/FileUploader';
 import { Database, ShieldCheck, Sparkles, Zap, Target } from 'lucide-react';
 
 export default function UploadPage() {
@@ -40,8 +40,8 @@ export default function UploadPage() {
         <div className="group relative">
           <div className="absolute -inset-1 bg-gradient-to-r from-indigo-500 to-blue-600 rounded-[3rem] blur opacity-10 group-hover:opacity-20 transition duration-1000"></div>
           
-          <div className="relative bg-white rounded-[2.5rem] shadow-2xl shadow-slate-200/60 p-3 border border-slate-50">
-            <FileUploader />
+            <div className="relative bg-white rounded-[2.5rem] shadow-2xl shadow-slate-200/60 p-3 border border-slate-50">
+            <FileUploaderWithList />
           </div>
         </div>
 
